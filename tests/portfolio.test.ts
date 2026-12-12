@@ -10,6 +10,13 @@ import {
   resolveText,
   translations
 } from '../src/i18n/translations.ts';
+import {
+  getExpectedSectionScrollTop,
+  NAV_SECTION_IDS,
+  resolveActiveSection,
+  resolveHashSection,
+  type SectionOffset
+} from '../src/utils/scrollspy.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 
@@ -137,4 +144,61 @@ test('public assets and vercel.json security configuration exist and are valid',
 
   const cacheHeader = assetHeaders.headers.find((h) => h.key === 'Cache-Control');
   assert.ok(cacheHeader?.value.includes('immutable'), '/assets/* must use immutable Cache-Control');
+});
+
+test('scrollspy: resolves top, intermediate sections, bottom of page, and hash targets', () => {
+  const sections: SectionOffset[] = [
+    { id: 'sobre', top: 72 },
+    { id: 'projetos', top: 760 },
+    { id: 'stack', top: 1850 },
+    { id: 'formacao', top: 2550 },
+    { id: 'contato', top: 3250 }
+  ];
+
+  const base = {
+    sections,
+    viewportHeight: 800,
+    documentHeight: 3850,
+    headerHeight: 72
+  };
+
+  assert.equal(NAV_SECTION_IDS[0], 'sobre');
+  assert.equal(NAV_SECTION_IDS[NAV_SECTION_IDS.length - 1], 'contato');
+
+  // Top of page always highlights first section
+  assert.equal(resolveActiveSection({ ...base, scrollY: 0 }), 'sobre');
+  assert.equal(resolveActiveSection({ ...base, scrollY: 2 }), 'sobre');
+
+  // Crossing into each intermediate section
+  assert.equal(resolveActiveSection({ ...base, scrollY: 680 }), 'projetos');
+  assert.equal(resolveActiveSection({ ...base, scrollY: 1750 }), 'stack');
+  assert.equal(resolveActiveSection({ ...base, scrollY: 2450 }), 'formacao');
+
+  // Reaching bottom of page highlights last section even if trigger line has not passed its top
+  assert.equal(
+    resolveActiveSection({
+      ...base,
+      sections: [
+        ...sections.slice(0, 4),
+        { id: 'contato', top: 3400 }
+      ],
+      scrollY: 3050
+    }),
+    'contato'
+  );
+
+  // Empty sections list safely falls back
+  assert.equal(resolveActiveSection({ ...base, sections: [], scrollY: 500 }), 'sobre');
+
+  // Hash resolution maps #topo to first section and ignores unknown hashes
+  assert.equal(resolveHashSection('#projetos'), 'projetos');
+  assert.equal(resolveHashSection('#contato'), 'contato');
+  assert.equal(resolveHashSection('#topo'), 'sobre');
+  assert.equal(resolveHashSection('#desconhecido'), null);
+  assert.equal(resolveHashSection(''), null);
+
+  // Expected scroll target clamps to [0, documentHeight - viewportHeight]
+  assert.equal(getExpectedSectionScrollTop(72, 72, 800, 3850), 0);
+  assert.equal(getExpectedSectionScrollTop(760, 72, 800, 3850), 670);
+  assert.equal(getExpectedSectionScrollTop(3400, 72, 800, 3850), 3050);
 });
